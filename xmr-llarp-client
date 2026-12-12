@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""xmr-llarp-client: LLARP access paid for by mining Monero.
+
+  xmr-llarp-client consent              read what mining for access means, and agree
+  xmr-llarp-client config [KEY [VALUE]] show or change settings
+  xmr-llarp-client start | stop         connect (start mining) / disconnect
+  xmr-llarp-client pause | resume       stop / restart mining (pausing ends access)
+  xmr-llarp-client status [--json]
+"""
+
+import argparse
+import json
+import sys
+import textwrap
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from xmrclient.client import CONSENT_TEXT, ClientError, Control  # noqa: E402
+from xmrclient.ledger import LedgerError  # noqa: E402
+from xmrclient.settings import DEFAULTS, Settings, SettingsError  # noqa: E402
+
+
+def red(t):
+    return f"\033[31m{t}\033[0m" if sys.stdout.isatty() else t
+
+
+def green(t):
+    return f"\033[32m{t}\033[0m" if sys.stdout.isatty() else t
+
+
+def fmt_rate(h):
+    return f"{h / 1000:.2f} kH/s" if h >= 1000 else f"{h:.0f} H/s"
+
+
+def show_status(st):
+    if not st["running"]:
+        print("not connected (the client isn't running)")
+        if st.get("problem"):
+            print(red(f"  it stopped: {st['problem']}"))
+        return
+    if st.get("connected"):
+        print(green("connected") + f": full access while this computer mines ({st.get('state')})")
+    else:
+        print(red("not connected yet") + f": {st.get('state')}; only mining gateways are reachable")
+    if st.get("problem"):
+        print(red(f"  problem: {st['problem']}"))
+    m = st.get("miner") or {}
+    if m.get("running"):
+        if m.get("starting"):
+            print(f"  miner: starting ({m.get('mode')} mode)")
+        else:
+            print(f"  miner: {fmt_rate(m.get('hashrate_10s', 0))} (60 s: {fmt_rate(m.get('hashrate_60s', 0))}), "
+                  f"{m.get('threads', '?')} threads, {m.get('mode')} mode; "
+                  f"{m.get('accepted', 0)} pseudo-shares accepted, {m.get('rejected', 0)} rejected")
+    else:
+        print("  miner: stopped")
+    le = st.get("lease") or {}
+    if le.get("expiry"):
+        print(f"  lease: {le.get('received', 0)} received; access lasts {le.get('seconds_left', 0)} s "
+              f"if mining stops now")
+    else:
+        print("  lease: none yet (the first comes after one lease period of mining)")
+    if le.get("note"):
+        print(f"  gateway: {le['note']}")
+    if le.get("edge_problem"):
+        print(red(f"  edge: {le['edge_problem']}"))
+    print(f"  edge {st.get('edge')}\n  gateway {st.get('gateway')}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="LLARP access paid for by mining Monero")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("consent", help="read what mining for access means, and agree (or withdraw)")
+    c = sub.add_parser("config", help="show or change settings")
+    c.add_argument("key", nargs="?")
+    c.add_argument("value", nargs="?")
+    sub.add_parser("start", help="connect: start the router and mine for access")
+    sub.add_parser("stop", help="disconnect")
+    sub.add_parser("pause", help="stop mining (access ends within about one lease period)")
+    sub.add_parser("resume", help="mine again")
+    s = sub.add_parser("status")
+    s.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+
+    try:
+        settings = Settings()
+        ctl = Control(settings)
+        if a.cmd == "consent":
+            print(textwrap.fill(CONSENT_TEXT, 78))
+            answer = input("\nType 'yes' to agree, 'no' to withdraw: ").strip().lower()
+            if answer not in ("yes", "no"):
+                print("nothing changed")
+                return 1
+            settings["consent"] = answer == "yes"
+            settings.save()
+            if not settings["consent"]:
+                ctl.stop()
+            print("agreed: `xmr-llarp-client start` connects" if settings["consent"] else "withdrawn: the client won't mine")
+        elif a.cmd == "config":
+            if a.key is None:
+                for k in DEFAULTS:
+                    print(f"{k} = {json.dumps(settings[k])}")
+            elif a.value is None:
+                print(json.dumps(settings[a.key]) if a.key in settings else f"unknown setting {a.key}")
+            else:
+                if a.key == "consent":
+                    raise SettingsError("use `xmr-llarp-client consent`")
+                settings.set(a.key, a.value)
+                settings.save()
+                print(f"{a.key} = {json.dumps(settings[a.key])}" + ("  (applies at the next start)" if ctl.pid() else ""))
+        elif a.cmd == "start":
+            ctl.start()
+            print("started: mining for access; `xmr-llarp-client status` shows progress")
+        elif a.cmd == "stop":
+            ctl.stop()
+            print("stopped")
+        elif a.cmd in ("pause", "resume"):
+            ctl.set_paused(a.cmd == "pause")
+            print("mining paused: access ends when the current lease runs out" if a.cmd == "pause" else "mining resumed")
+        elif a.cmd == "status":
+            st = ctl.status()
+            print(json.dumps(st, indent=2)) if a.json else show_status(st)
+    except (ClientError, SettingsError, LedgerError, OSError) as e:
+        print(red(f"error: {e}"), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

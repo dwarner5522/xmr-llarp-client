@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=XMR LLARP Client
+Comment=LLARP access paid for by mining Monero
+Exec=xmr-llarp-client-gui
+Icon=xmr-llarp-client
+Terminal=false
+Categories=Network;
+Keywords=llarp;lokinet;monero;xmr;mining;vpn;

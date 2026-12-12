@@ -1,0 +1,25 @@
+# systemd unit for ARM-xmr-miner. Edit the paths, pool and wallet, then:
+#   sudo cp contrib/arm-xmr-miner.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now arm-xmr-miner
+
+[Unit]
+Description=ARM-xmr-miner (RandomX / Monero)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Reserve huge pages for the 2 GB RandomX dataset before starting (about 2.5 GB of RAM).
+ExecStartPre=/bin/sh -c 'sysctl -w vm.nr_hugepages=1280 || true'
+ExecStart=/opt/arm-xmr-miner/arm-xmr-miner \
+    --pool pool.example.com:3333 \
+    --wallet YOUR_XMR_ADDRESS \
+    --worker opi5 \
+    --cpu-off-temperature 80 \
+    --api-enable
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

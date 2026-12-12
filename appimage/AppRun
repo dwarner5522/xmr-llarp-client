@@ -1,0 +1,68 @@
+#!/bin/sh
+# XMR LLARP Client AppImage entry point.
+#   XMR_LLARP_Client.AppImage            -> the window
+#   XMR_LLARP_Client.AppImage cli ARGS   -> xmr-llarp-client ARGS (also when symlinked
+#                                           as "xmr-llarp-client")
+#
+# The client runs from a copy outside the AppImage, in ~/.local/share/xmr-llarp-client:
+#   app/  the Python code, replaced when the AppImage's version changes. The supervisor
+#         runs from it, so it keeps working (and mining) after the window and the
+#         AppImage's mount are gone.
+#   bin/  llarpd and xmr-llarp-miner, replaced only when they change. llarpd needs a
+#         file capability (setcap) to create its network interface, which can't work
+#         inside the AppImage's mount, and replacing the file would drop it.
+HERE=$(dirname "$(readlink -f "$0")")
+PAYLOAD=$HERE/usr/share/xmr-llarp-client
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}/xmr-llarp-client
+export PYTHONDONTWRITEBYTECODE=1
+
+say_error() {
+    echo "$1" >&2
+    if command -v zenity >/dev/null 2>&1; then
+        zenity --error --title="XMR LLARP Client" --text="$1" 2>/dev/null
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "XMR LLARP Client" "$1"
+    fi
+}
+
+install_payload() {
+    mkdir -p "$DATA/bin" || return 1
+    stamp=$(cat "$PAYLOAD/STAMP")
+    if [ "$(cat "$DATA/app/STAMP" 2>/dev/null)" != "$stamp" ]; then
+        rm -rf "$DATA/app.new" "$DATA/app.old"
+        cp -r "$PAYLOAD/app" "$DATA/app.new" && cp "$PAYLOAD/STAMP" "$DATA/app.new/STAMP" || return 1
+        [ -d "$DATA/app" ] && mv "$DATA/app" "$DATA/app.old"
+        mv "$DATA/app.new" "$DATA/app" || return 1
+        rm -rf "$DATA/app.old"
+    fi
+    for b in llarpd xmr-llarp-miner; do
+        if ! cmp -s "$PAYLOAD/bin/$b" "$DATA/bin/$b"; then
+            # a new file (renamed into place), so a running copy keeps its own
+            cp "$PAYLOAD/bin/$b" "$DATA/bin/.$b.new" && chmod 755 "$DATA/bin/.$b.new" \
+                && mv -f "$DATA/bin/.$b.new" "$DATA/bin/$b" || return 1
+        fi
+    done
+}
+
+if ! command -v python3 >/dev/null 2>&1; then
+    say_error "XMR LLARP Client needs Python 3 (python3)."
+    exit 1
+fi
+install_payload || { say_error "XMR LLARP Client couldn't install itself into $DATA"; exit 1; }
+export XMR_LLARP_CLIENT_BIN="$DATA/bin"
+
+case "$(basename "${ARGV0:-$0}")" in
+    xmr-llarp-client*) exec python3 "$DATA/app/xmr-llarp-client" "$@" ;;
+esac
+case "$1" in
+    cli|xmr-llarp-client) shift; exec python3 "$DATA/app/xmr-llarp-client" "$@" ;;
+esac
+
+if ! python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' 2>/dev/null; then
+    say_error "XMR LLARP Client needs Python 3 with GTK 3 (PyGObject).
+Debian/Ubuntu: sudo apt install python3-gi gir1.2-gtk-3.0
+Fedora: sudo dnf install python3-gobject gtk3
+Arch: sudo pacman -S python-gobject gtk3"
+    exit 1
+fi
+exec python3 "$DATA/app/xmr_llarp_client_gui.py" "$@"

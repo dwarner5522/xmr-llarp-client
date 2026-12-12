@@ -1,0 +1,5 @@
+build/
+build-*/
+__pycache__/
+*.log
+start-arm-xmr-miner.sh
