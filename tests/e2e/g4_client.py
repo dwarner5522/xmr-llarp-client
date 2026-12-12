@@ -58,7 +58,7 @@ async def run(a, g3, work, procs, results):
     # the client, configured as a user would with `xmr-llarp-client config`
     s = Settings(work / "cfg" / "settings.json")
     for k, v in {"ledger_rpc": f"http://127.0.0.1:{g3.RPC_PORT}", "netid": g3.CHAIN,
-                 "bootstrap": [str(work / "r1" / "self.signed")], "edge": pk[g3.EDGE], "gateway": "",
+                 "bootstrap": [str(work / "r1" / "self.signed")], "edge": pk[g3.GW if a.edge_is_gateway else g3.EDGE], "gateway": "",
                  "hops": 3, "ifname": "xcl0", "ifaddr": "10.240.0.1/16", "dns": "127.0.0.1:5390",
                  "block_bogons": False, "mode": a.mode, "threads": a.threads, "pause_on_battery": False,
                  "llarpd": llarpd, "miner": str(ROOT / "bin" / "xmr-llarp-miner")}.items():
@@ -171,6 +171,8 @@ def main():
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--difficulty", type=int, default=1000)
     ap.add_argument("--min-hashrate", type=int, default=100)
+    ap.add_argument("--edge-is-gateway", action="store_true",
+                    help="the client's edge is the gateway itself (a network with one gateway snode)")
     a = ap.parse_args()
     a.snode = a.snode.resolve()
     if os.environ.get("G4NET_INNER") != "1":

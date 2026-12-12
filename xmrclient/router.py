@@ -26,7 +26,8 @@ def router_ini(settings, data_dir, edge, lease_file, gateway=None):
     if s["bootstrap"]:
         lines.append("[bootstrap]")
         lines += [f"add-node={b}" for b in s["bootstrap"]]
-    lines += ["[logging]", "level=info"]
+    # XMR_LLARP_CLIENT_LOG_LEVEL=debug for llarpd's full log (troubleshooting)
+    lines += ["[logging]", "level=" + (os.environ.get("XMR_LLARP_CLIENT_LOG_LEVEL") or "info")]
     return "\n".join(lines) + "\n"
 
 

@@ -14,7 +14,9 @@ class LedgerError(Exception):
 
 class CometRpc:
     def __init__(self, url, timeout=10):
-        self.url = url.rstrip("/")
+        url = url.strip().rstrip("/")
+        # "192.168.1.88:26667" is what people type; CometBFT's RPC is plain HTTP
+        self.url = url if "://" in url else "http://" + url
         self.timeout = timeout
 
     def call(self, method, **params):
