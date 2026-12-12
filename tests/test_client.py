@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 
-from xmrclient import net, power  # noqa: E402
+from xmrclient import bootstrap, net, power  # noqa: E402
 from xmrclient.client import Control, ClientError  # noqa: E402
 from xmrclient.ledger import LedgerError, choose  # noqa: E402
 from xmrclient.miner import miner_args, parse_stats  # noqa: E402
@@ -187,6 +187,54 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(REFUSED_RE.search(line).group(1), "the lease has expired")
 
 
+def bencode(v):
+    if isinstance(v, int):
+        return b"i%de" % v
+    if isinstance(v, bytes):
+        return b"%d:%s" % (len(v), v)
+    if isinstance(v, list):
+        return b"l" + b"".join(bencode(x) for x in v) + b"e"
+    return b"d" + b"".join(bencode(k) + bencode(v[k]) for k in sorted(v)) + b"e"
+
+
+def rc(pubkey=bytes(range(32))):
+    """A router contact shaped like llarpd's self.signed (keys as llarpd writes them)."""
+    return {b"a": [], b"i": b"lokinet", b"k": pubkey, b"n": b"", b"p": bytes(32), b"t": 1797100000000,
+            b"v": 0, b"z": bytes(64)}
+
+
+def write_rc(path, value=None):
+    Path(path).write_bytes(bencode(value or rc()))
+    return path
+
+
+class BootstrapTests(unittest.TestCase):
+    def test_inspect(self):
+        self.assertEqual(bootstrap.inspect(bencode(rc())), [net.snode_address(bytes(range(32)).hex())])
+        two = bencode([rc(), rc(bytes(32))])
+        self.assertEqual(len(bootstrap.inspect(two)), 2)
+        for bad in (b"", b"hello", bencode({b"k": b"short", b"z": b""}), bencode(rc()) + b"junk", bencode([])):
+            with self.assertRaises(bootstrap.BootstrapError):
+                bootstrap.inspect(bad)
+
+    def test_import_copies_into_the_config_folder(self):
+        s = settings()
+        src = write_rc(s.home / "Downloads.signed")
+        copy, addresses = bootstrap.import_file(src, s.home)
+        self.assertEqual(copy.parent, s.home / "bootstrap")
+        self.assertEqual(copy.read_bytes(), src.read_bytes())
+        src.unlink()  # the setting keeps working after the download is gone
+        self.assertTrue(copy.is_file())
+        self.assertEqual(bootstrap.import_file(copy, s.home)[0], copy)  # same file, same copy
+        with self.assertRaisesRegex(bootstrap.BootstrapError, "can't read"):
+            bootstrap.import_file(s.home / "missing.signed", s.home)
+
+    def test_router_ini_lists_it(self):
+        s = settings()
+        s["bootstrap"] = ["/x/a.signed"]
+        self.assertIn("add-node=/x/a.signed", router_ini(s, "/tmp/d", edge="", lease_file="", gateway=""))
+
+
 class ControlTests(unittest.TestCase):
     def test_refuses_without_consent_or_ledger(self):
         s = settings()
@@ -197,6 +245,13 @@ class ControlTests(unittest.TestCase):
         with self.assertRaisesRegex(ClientError, "ledger_rpc"):
             c.check_ready()
         s["ledger_rpc"] = "http://127.0.0.1:1"
+        with self.assertRaisesRegex(ClientError, "bootstrap file first"):
+            c.check_ready()
+        s["bootstrap"] = [str(s.home / "gone.signed")]
+        with self.assertRaisesRegex(ClientError, "is gone"):
+            c.check_ready()
+        copy, _ = bootstrap.import_file(write_rc(s.home / "dl.signed"), s.home)
+        s["bootstrap"] = [str(copy)]
         s["miner"] = "/nonexistent/miner"
         with self.assertRaisesRegex(ClientError, "build.sh"):
             c.check_ready()

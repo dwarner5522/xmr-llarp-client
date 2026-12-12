@@ -15,6 +15,7 @@ import textwrap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from xmrclient.bootstrap import BootstrapError, import_file  # noqa: E402
 from xmrclient.client import CONSENT_TEXT, ClientError, Control  # noqa: E402
 from xmrclient.ledger import LedgerError  # noqa: E402
 from xmrclient.settings import DEFAULTS, Settings, SettingsError  # noqa: E402
@@ -105,6 +106,13 @@ def main():
             else:
                 if a.key == "consent":
                     raise SettingsError("use `xmr-llarp-client consent`")
+                if a.key == "bootstrap":  # files: checked and copied into the config folder
+                    copies = []
+                    for f in [x for x in a.value.split(",") if x]:
+                        copy, addresses = import_file(f, settings.home)
+                        print(f"{f}: {', '.join(addresses)}")
+                        copies.append(str(copy))
+                    a.value = ",".join(copies)
                 settings.set(a.key, a.value)
                 settings.save()
                 print(f"{a.key} = {json.dumps(settings[a.key])}" + ("  (applies at the next start)" if ctl.pid() else ""))
@@ -120,7 +128,7 @@ def main():
         elif a.cmd == "status":
             st = ctl.status()
             print(json.dumps(st, indent=2)) if a.json else show_status(st)
-    except (ClientError, SettingsError, LedgerError, OSError) as e:
+    except (ClientError, SettingsError, LedgerError, BootstrapError, OSError) as e:
         print(red(f"error: {e}"), file=sys.stderr)
         return 1
     return 0

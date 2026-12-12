@@ -18,6 +18,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from xmrclient import __version__  # noqa: E402
+from xmrclient.bootstrap import BootstrapError, import_file  # noqa: E402
 from xmrclient.client import CONSENT_TEXT, ClientError, Control, read_json  # noqa: E402
 from xmrclient.router import grant_command, has_net_caps  # noqa: E402
 from xmrclient.settings import Settings, SettingsError  # noqa: E402
@@ -129,8 +130,24 @@ class Window(Gtk.Window):
         self.battery = Gtk.CheckButton(label="Pause on battery (pausing ends access)")
         self.battery.set_active(s["pause_on_battery"])
         self.ledger = Gtk.Entry(text=s["ledger_rpc"], placeholder_text="http://<ledger node>:26667")
+        # the bootstrap file: from the snode's page (Router -> Download bootstrap file)
+        self.boot = Gtk.FileChooserButton(title="Choose the bootstrap file from your snode's page")
+        flt = Gtk.FileFilter()
+        flt.set_name("Bootstrap files (*.signed)")
+        flt.add_pattern("*.signed")
+        self.boot.add_filter(flt)
+        every = Gtk.FileFilter()
+        every.set_name("All files")
+        every.add_pattern("*")
+        self.boot.add_filter(every)
+        self.boot_info = Gtk.Label(xalign=0, wrap=True, max_width_chars=48)
+        self.boot_info.get_style_context().add_class("dim")
+        self.show_bootstrap()
+        boot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        boot.pack_start(self.boot, False, False, 0)
+        boot.pack_start(self.boot_info, False, False, 0)
         rows = (("Mining mode", self.mode), ("CPU share (%)", self.cpu), ("Threads (0 = use the CPU share)", self.threads),
-                ("", self.battery), ("Ledger RPC", self.ledger))
+                ("", self.battery), ("Ledger RPC", self.ledger), ("Bootstrap file", boot))
         for i, (title, w) in enumerate(rows):
             g.attach(Gtk.Label(label=title, xalign=0), 0, i, 1, 1)
             g.attach(w, 1, i, 1, 1)
@@ -142,6 +159,19 @@ class Window(Gtk.Window):
         g.attach(self.saved, 0, len(rows), 1, 1)
         return g
 
+    def show_bootstrap(self):
+        files = self.settings["bootstrap"]
+        if not files:
+            self.boot_info.set_text("none yet: download it from your snode's page (Router → Download bootstrap file)")
+            return
+        try:
+            from xmrclient.bootstrap import inspect
+
+            addresses = [a for f in files for a in inspect(Path(f).read_bytes())]
+            self.boot_info.set_text("routers: " + ", ".join(a[:12] + "….snode" for a in addresses))
+        except (OSError, BootstrapError) as e:
+            self.boot_info.set_text(f"the saved bootstrap file can't be used ({e}): choose it again")
+
     # ---- actions
 
     def on_save(self, _):
@@ -152,9 +182,15 @@ class Window(Gtk.Window):
             s.set("threads", int(self.threads.get_value()))
             s.set("pause_on_battery", self.battery.get_active())
             s.set("ledger_rpc", self.ledger.get_text().strip())
+            chosen = self.boot.get_filename()
+            if chosen:
+                copy, _ = import_file(chosen, s.home)
+                s.set("bootstrap", [str(copy)])
             s.save()
+            self.boot.unselect_all()
+            self.show_bootstrap()
             self.saved.set_text("saved" + (": reconnect to apply" if self.ctl.pid() else ""))
-        except SettingsError as e:
+        except (SettingsError, BootstrapError) as e:
             self.error(str(e))
 
     def on_start(self, _):

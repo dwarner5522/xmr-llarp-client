@@ -78,7 +78,8 @@ changed. It runs from that copy, for two reasons:
 
 ```
 ./xmr-llarp-client consent                         # read it and agree (or withdraw)
-./xmr-llarp-client config ledger_rpc http://<ledger node>:26667
+./xmr-llarp-client config ledger_rpc http://<ledger node>:26667   # http:// may be left out
+./xmr-llarp-client config bootstrap ~/Downloads/xmr-llarp-snode.signed
 ./xmr-llarp-client config cpu_percent 50           # see `config` for all settings
 ./xmr-llarp-client start                           # connect: mine for access
 ./xmr-llarp-client status
@@ -86,6 +87,13 @@ changed. It runs from that copy, for two reasons:
 ./xmr-llarp-client stop
 ./xmr_llarp_client_gui.py                          # the window (GTK 3)
 ```
+
+**The bootstrap file** is how the router finds the network: a snode's signed router contact.
+Get it from a snode on the ledger you use, usually your own: the XMR LLARP Snode page on
+Umbrel has **Router → Download bootstrap file**. Choose it in the window under **Bootstrap
+file**, or with `config bootstrap` as above (several files: comma-separated). It's checked and
+copied into the client's config folder (`~/.config/xmr-llarp-client/bootstrap/`), so the
+download can be deleted afterwards. Without one, `start` says so instead of starting.
 
 `status` shows whether you're connected, the live hashrate, and **how long access lasts
 if mining stops now**.

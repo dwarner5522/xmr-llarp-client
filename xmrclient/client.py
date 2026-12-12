@@ -85,6 +85,13 @@ class Control:
             raise ClientError("mining hasn't been agreed to yet: run `xmr-llarp-client consent` (or use the window)")
         if not s["ledger_rpc"]:
             raise ClientError("set ledger_rpc first: `xmr-llarp-client config ledger_rpc http://<ledger node>:26667`")
+        if not s["bootstrap"]:
+            raise ClientError("choose a bootstrap file first, so the router can find the network: download it from "
+                              "your snode's page (Router → Download bootstrap file), then pick it under Settings → "
+                              "Bootstrap file, or run `xmr-llarp-client config bootstrap <file>`")
+        for b in s["bootstrap"]:
+            if not Path(b).is_file():
+                raise ClientError(f"the bootstrap file {b} is gone: choose it again")
         for key in ("llarpd", "miner"):
             if not Path(s[key]).is_file():
                 raise ClientError(f"{s[key]} isn't built: run ./build.sh")
