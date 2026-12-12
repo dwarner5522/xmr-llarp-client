@@ -36,7 +36,7 @@ strip "$PAYLOAD/bin/llarpd" "$PAYLOAD/bin/xmr-llarp-miner" 2>/dev/null || true
 # the client
 install -m 644 "$HERE"/xmrclient/*.py "$PAYLOAD/app/xmrclient/"
 install -m 755 "$HERE/xmr-llarp-client" "$HERE/xmr_llarp_client_gui.py" "$PAYLOAD/app/"
-install -m 644 "$HERE/README.md" "$PAYLOAD/app/"
+install -m 644 "$HERE/README.md" "$HERE/LICENSE" "$PAYLOAD/app/"
 # AppRun reinstalls the code when this changes: the version plus a hash of what's in it
 ( cd "$PAYLOAD" && echo "$VERSION-$(find app bin -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)" ) > "$PAYLOAD/STAMP"
 
