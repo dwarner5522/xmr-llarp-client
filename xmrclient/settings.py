@@ -28,6 +28,11 @@ DEFAULTS = {
     "ifaddr": "10.67.0.1/16",
     "dns": "127.0.0.1:5359",  # llarpd's resolver (.snode/.loki names)
     "block_bogons": True,  # False only for private test networks
+    # reach the ledger node's own snode at the ledger's LAN address, when the ledger is on
+    # your network (a home router often can't loop back to its own public address)
+    "lan_snode": True,
+    # more snodes to reach at another address: "<snode pubkey hex>=<ip[:port]>"
+    "peer_addresses": [],
     # the miner
     "mode": "fast",  # fast (2 GB dataset) or light (256 MB, about 10x slower)
     "threads": 0,  # 0 = let the miner choose
@@ -54,9 +59,11 @@ VALID = {
     "edge": lambda v: v == "" or (len(v) == 64 and all(c in "0123456789abcdef" for c in v)),
     "gateway": lambda v: v == "" or (len(v) == 64 and all(c in "0123456789abcdef" for c in v)),
     "bootstrap": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
+    "peer_addresses": lambda v: isinstance(v, list) and all(
+        isinstance(x, str) and len(x.split("=", 1)[0]) == 64 and "=" in x for x in v),
 }
 
-BOOLS = ("consent", "huge_pages", "pause_on_battery", "block_bogons")
+BOOLS = ("consent", "huge_pages", "pause_on_battery", "block_bogons", "lan_snode")
 
 
 class SettingsError(Exception):

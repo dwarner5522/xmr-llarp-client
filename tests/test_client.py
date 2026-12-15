@@ -170,6 +170,9 @@ class RouterTests(unittest.TestCase):
         self.assertIn("lease-file=/l/lease.json", ini)
         self.assertNotIn("lease-gateway", ini)
         self.assertIn(f"lease-gateway={net.snode_address(PK[2])}", router_ini(s, "/d", PK[1], "/l", PK[2]))
+        ini = router_ini(s, "/d", PK[1], "/l", PK[2], {PK[2]: "192.168.1.88"})
+        self.assertIn(f"peer-address={net.snode_address(PK[2])}=192.168.1.88", ini)
+        self.assertNotIn("peer-address", router_ini(s, "/d", PK[1], "/l", PK[2]))
         self.assertIn("add-node=/x/a.signed", ini)
         self.assertNotIn("netid", ini)
         self.assertNotIn("block-bogons", ini)
@@ -262,6 +265,22 @@ class ControlTests(unittest.TestCase):
         c.set_paused(True)
         self.assertTrue(json.loads((s.home / "control.json").read_text())["paused"])
         self.assertEqual(c.status(), {"running": False})
+
+
+class LanSnodeTests(unittest.TestCase):
+    """The snode running a LAN ledger node is reached at the ledger's address."""
+
+    def test_lan_snode(self):
+        import base64
+        from unittest import mock
+        from xmrclient import ledger
+        view = {"snodes": [{"snode": "66" * 32}, {"snode": "c7" * 32}]}
+        status = {"validator_info": {"pub_key": {"value": base64.b64encode(bytes.fromhex("66" * 32)).decode()}}}
+        with mock.patch.object(ledger.CometRpc, "call", return_value=status):
+            self.assertEqual(ledger.lan_snode("192.168.1.88:26667", view), ("66" * 32, "192.168.1.88"))
+            self.assertIsNone(ledger.lan_snode("http://8.8.8.8:26667", view))      # public: no
+            self.assertIsNone(ledger.lan_snode("http://127.0.0.1:26667", view))    # same machine: no
+            self.assertIsNone(ledger.lan_snode("10.0.0.5:26667", {"snodes": [{"snode": "c7" * 32}]}))  # not active
 
 
 if __name__ == "__main__":

@@ -2,8 +2,11 @@
 snodes a client can use. CometRpc is copied from xmr-llarp-snode/xmrsnode/ledger.py."""
 
 import base64
+import ipaddress
 import json
 import random
+import socket
+import urllib.parse
 import urllib.error
 import urllib.request
 
@@ -68,3 +71,26 @@ def choose(view, edge="", gateway="", rnd=random):
     else:
         edge = rnd.choice(active)
     return edge, gateway
+
+
+def lan_snode(rpc_url, view):
+    """When the ledger node is on a private (LAN) address, the snode running it is on that
+    host too: a ledger node's validator key is its snode's key. Returns (pubkey, ip) if that
+    snode is active, else None. Lets a client on the same network reach the snode there,
+    since home routers often can't loop back to their own public address."""
+    rpc = CometRpc(rpc_url)
+    host = urllib.parse.urlsplit(rpc.url).hostname or ""
+    try:
+        ip = ipaddress.ip_address(socket.gethostbyname(host))
+    except (OSError, ValueError):
+        return None
+    if not ip.is_private or ip.is_loopback or ip.is_link_local:
+        return None
+    try:
+        key = rpc.call("status")["validator_info"]["pub_key"]["value"]
+        pubkey = base64.b64decode(key).hex()
+    except (LedgerError, KeyError, TypeError, ValueError):
+        return None
+    if pubkey not in {s["snode"] for s in view["snodes"]}:
+        return None
+    return pubkey, str(ip)

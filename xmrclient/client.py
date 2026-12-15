@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from . import leaseclient
-from .ledger import LedgerError, choose, leases_view
+from .ledger import LedgerError, choose, lan_snode, leases_view
 from .miner import Miner
 from .net import resolve_a, snode_address, split_hostport
 from .power import on_battery
@@ -210,11 +210,17 @@ class Supervisor:
         self.lease_seconds = int(view["lease_seconds"])
         self.edge, self.gateway = choose(view, s["edge"], s["gateway"])
         self.log(f"edge {snode_address(self.edge)}, gateway {snode_address(self.gateway)}")
+        peers = dict(x.split("=", 1) for x in s["peer_addresses"])
+        if s["lan_snode"]:
+            lan = await asyncio.to_thread(lan_snode, s["ledger_rpc"], view)
+            if lan and lan[0] not in peers:
+                peers[lan[0]] = lan[1]
+                self.log(f"{snode_address(lan[0])} runs the ledger node on your network: reaching it at {lan[1]}")
 
         # a lease from an earlier run is no use: this run's edge hasn't seen it
         (self.lease_dir / "lease.json").unlink(missing_ok=True)
         self._set("starting the router")
-        await asyncio.to_thread(self.router.start, self.edge, self.lease_dir / "lease.json", self.gateway)
+        await asyncio.to_thread(self.router.start, self.edge, self.lease_dir / "lease.json", self.gateway, peers)
 
         self._set("reaching the gateway")
         host, port = split_hostport(s["dns"])
@@ -234,7 +240,7 @@ class Supervisor:
                 tries += 1
                 self._set(f"reaching the gateway (restarting the router, try {tries} of {REACH_TRIES})")
                 await asyncio.to_thread(self.router.stop)
-                await asyncio.to_thread(self.router.start, self.edge, self.lease_dir / "lease.json", self.gateway)
+                await asyncio.to_thread(self.router.start, self.edge, self.lease_dir / "lease.json", self.gateway, peers)
                 end = time.time() + REACH_SECONDS
             self._write_status()
             await asyncio.sleep(2)

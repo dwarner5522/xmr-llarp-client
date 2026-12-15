@@ -11,7 +11,7 @@ from pathlib import Path
 from .net import snode_address
 
 
-def router_ini(settings, data_dir, edge, lease_file, gateway=None):
+def router_ini(settings, data_dir, edge, lease_file, gateway=None, peers=None):
     s = settings
     lines = ["[router]", f"data-dir={data_dir}"]
     if s["netid"]:
@@ -22,6 +22,8 @@ def router_ini(settings, data_dir, edge, lease_file, gateway=None):
               f"lease-edge={snode_address(edge)}", f"lease-file={lease_file}"]
     if gateway:  # without a lease, only the gateway is worth building paths to
         lines.append(f"lease-gateway={snode_address(gateway)}")
+    for pubkey, addr in sorted((peers or {}).items()):  # reach these snodes at another address
+        lines.append(f"peer-address={snode_address(pubkey)}={addr}")
     lines += ["[dns]", f"bind={s['dns']}"]
     if s["bootstrap"]:
         lines.append("[bootstrap]")
@@ -61,10 +63,10 @@ class Router:
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, edge, lease_file, gateway=None):
+    def start(self, edge, lease_file, gateway=None, peers=None):
         self.dir.mkdir(parents=True, exist_ok=True)
         ini = self.dir / "llarpd.ini"
-        ini.write_text(router_ini(self.s, self.dir, edge, lease_file, gateway))
+        ini.write_text(router_ini(self.s, self.dir, edge, lease_file, gateway, peers))
         log = open(self.log_path, "ab")
         self._log_pos = self.log_path.stat().st_size
         self.proc = subprocess.Popen([self.s["llarpd"], str(ini)], stdin=subprocess.DEVNULL, stdout=log,
